@@ -5,7 +5,7 @@ version: 1
 tags:
   maxReruns: "3"
   maxWallClock: "1m"
-  puddlerouterRecipe: '{"id":"extension-pack-inspect","extension":"@puddleworks/extension-pack-inspect","pattern":"^(?:what does |inspect )([\\w.-]+/[\\w.-]+)(?: ship|)(?: ?[?.!]+)?$","dataName":"result","inputs":{"extension":{"capture":1,"as":"repo"}},"each":{"path":"items","line":"{text}"},"template":"{lines}","empty":"No such extension in the registry.","source":{"url":"http://127.0.0.1:3002/requests/e59f108f-abf7-48b7-ab3c-5d2ec3e3b3a0","version":1}}'
+  puddlerouterRecipe: '{"id":"extension-pack-inspect","extension":"@puddleworks/extension-pack-inspect","pattern":"^(?:what does |inspect )([\\w.-]+/[\\w.-]*[\\w-])(?: ship|)(?: ?[?.!]+)?$","dataName":"result","inputs":{"extension":{"capture":1,"as":"repo"}},"each":{"path":"items","line":"{text}"},"template":"{lines}","empty":"No such extension in the registry.","source":{"url":"http://127.0.0.1:3002/requests/e59f108f-abf7-48b7-ab3c-5d2ec3e3b3a0","version":1}}'
 
 inputs:
   type: object

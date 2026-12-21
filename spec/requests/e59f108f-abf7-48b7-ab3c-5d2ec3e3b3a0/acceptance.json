@@ -1,0 +1,46 @@
+{
+  "criteria": [
+    {
+      "id": "AC1",
+      "tests": [
+        "AC1: latest by default lists each shipped file with its size and the manifest version",
+        "recipe: both agreed phrases match and pass the extension",
+        "recipe: a 67-file answer is shown whole, not cut at 20 items"
+      ]
+    },
+    {
+      "id": "AC2",
+      "tests": [
+        "AC2: a version given is pulled and reported instead of the latest"
+      ]
+    },
+    {
+      "id": "AC3",
+      "tests": [
+        "AC3: each shipped file is marked same, changed or not in main by swamp's layout",
+        "AC3: the manifest and dependency audit swamp writes are made by swamp, not compared",
+        "AC3: swamp's layout maps every top-level folder to the source repo",
+        "AC3: a factory-shaped extension maps lib, contracts, webhooks and its skill",
+        "blob hashes match git hash-object"
+      ]
+    },
+    {
+      "id": "AC4",
+      "tests": [
+        "AC4: an extension that is not in the registry gives no items, so the answer is the agreed one",
+        "AC4: swamp's not-found error on stderr, as real swamp writes it, is read too",
+        "recipe: a missing extension renders the agreed answer"
+      ]
+    },
+    {
+      "id": "AC5",
+      "tests": [
+        "AC5: the temp repo and its workspace entry are removed after a run that succeeded",
+        "AC5: the temp repo and its workspace entry are removed after a not-found run",
+        "AC5: the temp repo and its workspace entry are removed when pull fails",
+        "AC5: the temp repo and its workspace entry are removed when gh throws",
+        "AC5: a command that hangs is stopped at its limit and the temp repo is still removed"
+      ]
+    }
+  ]
+}

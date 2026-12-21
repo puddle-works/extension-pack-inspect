@@ -79,6 +79,25 @@ Deno.test("run writes one result resource with the arguments it ran with", async
   assertEquals(ResultSchema.safeParse(writes[0].data).success, true);
 });
 
+Deno.test("run logs at info on entry and on completion, with placeholders", async () => {
+  using _runStub = stub(behaviour, "run", () => Promise.resolve([]));
+  const args = RunArgsSchema.parse(REQUIRED);
+  const lines: Array<{ msg: string; props: Record<string, unknown> }> = [];
+  await model.methods.run.execute(args, {
+    globalArgs: SETTINGS,
+    writeResource: (_specName, name) => Promise.resolve({ name }),
+    logger: {
+      info: (msg: string, props: Record<string, unknown>) => {
+        lines.push({ msg, props });
+      },
+    },
+  });
+  assertEquals(lines.length, 2);
+  for (const l of lines) assert(!l.msg.includes(args.extension), l.msg);
+  assertEquals(lines[0].props.extension, args.extension);
+  assertEquals(lines[1].props.items, 0);
+});
+
 // ---------------------------------------------------------------------------
 // The behaviour. Each test calls `run` with a fake swamp and gh, so nothing
 // leaves this machine. The fake writes a pulled extension the way swamp does.
@@ -619,6 +638,26 @@ Deno.test("AC3: a GitHub repository with no main branch is said so, and the run 
   ]);
 });
 
+Deno.test("AC3: a tree read that fails for another reason is not called a missing main branch", async () => {
+  const f = fake({
+    trees: {
+      "puddle-works/puddleworks-capture": fail(
+        "",
+        "gh: Server Error (HTTP 502)",
+      ),
+    },
+  });
+  const answer = only(
+    await run({ extension: "puddleworks/capture", version: "" }, {}, f.deps),
+  );
+  assertEquals(fileStatus(answer, "models/capture.ts"), "not compared");
+  assert(!answer.text.includes("has no main branch"), answer.text);
+  assertStringIncludes(
+    answer.text,
+    "Not compared: gh could not read the files in puddle-works/puddleworks-capture main: gh: Server Error (HTTP 502)",
+  );
+});
+
 Deno.test("AC3: a GitHub repository gh can't read is said so, with gh's message", async () => {
   const f = fake({
     trees: {
@@ -935,6 +974,21 @@ Deno.test("recipe: both agreed phrases match and pass the extension", async () =
     "puddleworks/recipes",
   );
   assert(!tag.each.line.includes("TODO"));
+});
+
+Deno.test("recipe: closing punctuation is not taken as part of the name", async () => {
+  const tag = await recipeTag();
+  const re = new RegExp(tag.pattern, "i");
+  const cases: Array<[string, string]> = [
+    ["inspect puddleworks/recipes.", "puddleworks/recipes"],
+    ["what does puddleworks/capture ship?", "puddleworks/capture"],
+    ["inspect puddleworks/recipes?!", "puddleworks/recipes"],
+    ["inspect puddleworks/extension-pack-inspect.", "puddleworks/extension-pack-inspect"],
+    ["inspect puddleworks/std.yaml", "puddleworks/std.yaml"],
+  ];
+  for (const [phrase, want] of cases) {
+    assertEquals(phrase.match(re)?.[1], want, phrase);
+  }
 });
 
 Deno.test("recipe: a 67-file answer is shown whole, not cut at 20 items", async () => {
