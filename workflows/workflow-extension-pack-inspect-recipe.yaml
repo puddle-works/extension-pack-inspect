@@ -5,7 +5,7 @@ version: 1
 tags:
   maxReruns: "3"
   maxWallClock: "1m"
-  puddlerouterRecipe: '{"id":"extension-pack-inspect","extension":"@puddleworks/extension-pack-inspect","pattern":"^(?:what does |inspect )([\\w.-]+/[\\w.-]+)(?: ship|)(?: ?[?.!]+)?$","dataName":"result","inputs":{"extension":{"capture":1,"as":"repo"}},"each":{"path":"items","line":"{TODO_field_of_each_item}"},"template":"One result per run: the extension and version inspected, the manifest''s name, version and top-level keys, the repository it names, and each shipped file with its path, size and status (same, changed or not in main, matched to the repository by swamp''s layout; made by swamp for the manifest and dependency audit swamp writes at pull; or not compared, with the reason, when the repository is not on GitHub, can''t be read or has no main branch), with counts. When the extension is not in the registry: \"No such extension in the registry.\" When the version is not: \"No such version of @scope/name in the registry.\"\n{lines}","empty":"No such extension in the registry.","source":{"url":"http://127.0.0.1:3002/requests/e59f108f-abf7-48b7-ab3c-5d2ec3e3b3a0","version":1}}'
+  puddlerouterRecipe: '{"id":"extension-pack-inspect","extension":"@puddleworks/extension-pack-inspect","pattern":"^(?:what does |inspect )([\\w.-]+/[\\w.-]+)(?: ship|)(?: ?[?.!]+)?$","dataName":"result","inputs":{"extension":{"capture":1,"as":"repo"}},"each":{"path":"items","line":"{text}"},"template":"{lines}","empty":"No such extension in the registry.","source":{"url":"http://127.0.0.1:3002/requests/e59f108f-abf7-48b7-ab3c-5d2ec3e3b3a0","version":1}}'
 
 inputs:
   type: object

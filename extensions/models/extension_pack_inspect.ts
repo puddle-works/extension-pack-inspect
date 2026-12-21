@@ -1,9 +1,21 @@
 /**
  * @puddleworks/extension-pack-inspect — Inspect packed or published extension contents
  *
- * For one extension and version (the latest when none is given), pull it into a throwaway swamp repo and report the files it ships with their sizes, its manifest's name, version and top-level keys, and, when the manifest names a GitHub repository, whether each shipped file is the same, changed or not in that repository's main branch.
+ * For one extension and version (the latest when none is given), pull it into
+ * a throwaway swamp repo and report the files it ships with their sizes, its
+ * manifest's name, version and top-level keys, and, when the manifest names a
+ * GitHub repository, whether each shipped file is the same, changed or not in
+ * that repository's main branch.
  *
- * Output: One result per run: the extension and version inspected, the manifest's name, version and top-level keys, the repository it names, and each shipped file with its path, size and status (same, changed or not in main, matched to the repository by swamp's layout; made by swamp for the manifest and dependency audit swamp writes at pull; or not compared, with the reason, when the repository is not on GitHub, can't be read or has no main branch), with counts. When the extension is not in the registry: "No such extension in the registry." When the version is not: "No such version of @scope/name in the registry."
+ * Output: One result per run: the extension and version inspected, the
+ * manifest's name, version and top-level keys, the repository it names, and
+ * each shipped file with its path, size and status (same, changed or not in
+ * main, matched to the repository by swamp's layout; made by swamp for the
+ * manifest and dependency audit swamp writes at pull; or not compared, with
+ * the reason, when the repository is not on GitHub, can't be read or has no
+ * main branch), with counts. When the extension is not in the registry: "No
+ * such extension in the registry." When the version is not: "No such version
+ * of @scope/name in the registry."
  *
  * Out of scope:
  * - Installing the extension into any of my repos
@@ -17,11 +29,15 @@
  * @module
  */
 import { z } from "npm:zod@4";
+import { parse as parseYaml } from "jsr:@std/yaml@1.0.10";
+import {
+  type CommandResult,
+  makeRealRunner,
+  type Runner,
+} from "./_lib/command.ts";
 
 /** Settings fixed once per model instance by the builder, not the person running it. */
-export const GlobalArgsSchema = z.object({
-
-});
+export const GlobalArgsSchema = z.object({});
 /** The settings, as the run method receives them. */
 export type GlobalArgs = z.infer<typeof GlobalArgsSchema>;
 
@@ -37,24 +53,651 @@ export const RunArgsSchema = z.object({
 /** The inputs of one run. */
 export type RunArgs = z.infer<typeof RunArgsSchema>;
 
+/** The status of one shipped file against the source repository's main branch. */
+export const FileStatusSchema = z.enum([
+  "same",
+  "changed",
+  "not in main",
+  "made by swamp",
+  "not compared",
+]);
+/** One file status. */
+export type FileStatus = z.infer<typeof FileStatusSchema>;
+
+/** One file the extension ships, as the pull wrote it. */
+export const ShippedFileSchema = z.object({
+  path: z.string().describe(
+    "Where swamp puts it in the pulled extension, such as models/capture.ts; a skill's files are skills/NAME/...",
+  ),
+  size: z.number().int().nonnegative().describe("Size in bytes"),
+  status: FileStatusSchema,
+  repoPath: z.string().optional().describe(
+    "The path on main it was compared with, when one was found",
+  ),
+});
+/** One shipped file. */
+export type ShippedFile = z.infer<typeof ShippedFileSchema>;
+
+/** How many files have each status. */
+export const CountsSchema = z.object({
+  same: z.number().int(),
+  changed: z.number().int(),
+  notInMain: z.number().int(),
+  madeBySwamp: z.number().int(),
+  notCompared: z.number().int(),
+});
+/** The counts of one answer. */
+export type Counts = z.infer<typeof CountsSchema>;
+
 /**
- * One run's result. One result per run: the extension and version inspected, the manifest's name, version and top-level keys, the repository it names, and each shipped file with its path, size and status (same, changed or not in main, matched to the repository by swamp's layout; made by swamp for the manifest and dependency audit swamp writes at pull; or not compared, with the reason, when the repository is not on GitHub, can't be read or has no main branch), with counts. When the extension is not in the registry: "No such extension in the registry." When the version is not: "No such version of @scope/name in the registry."
+ * The answer to one run, as one item, so the recipe shows it whole
+ * (`@puddleworks/recipes` shows at most 20 items). `text` is the answer as
+ * lines: a summary, then one line per file.
+ */
+export const AnswerSchema = z.object({
+  text: z.string(),
+  found: z.boolean().describe(
+    "False when the extension is in the registry but the version asked for is not",
+  ),
+  extension: z.string(),
+  version: z.string().describe(
+    "The version pulled, or the one asked for when it was not found",
+  ),
+  manifest: z.object({
+    name: z.string(),
+    version: z.string(),
+    keys: z.array(z.string()),
+  }).optional(),
+  repository: z.string().nullable().optional(),
+  comparison: z.object({
+    compared: z.boolean(),
+    reason: z.string().optional(),
+  }).optional(),
+  counts: CountsSchema,
+  files: z.array(ShippedFileSchema),
+  problems: z.array(z.string()).describe(
+    "Clean-up that did not work, such as a workspace entry that could not be removed",
+  ),
+});
+/** One answer. */
+export type Answer = z.infer<typeof AnswerSchema>;
+
+/**
+ * One run's result. `items` holds one answer when the extension was found
+ * (or its version was not), and nothing when the extension is not in the
+ * registry, so the recipe says "No such extension in the registry."
  */
 export const ResultSchema = z.object({
   args: RunArgsSchema,
-  items: z.array(z.unknown()),
+  items: z.array(AnswerSchema),
   ranAt: z.iso.datetime(),
 });
 /** One run's result, as written to the result resource. */
 export type Result = z.infer<typeof ResultSchema>;
 
+export type { CommandResult, Runner } from "./_lib/command.ts";
+
+/** What `run` reaches the outside world through. Tests pass fakes. */
+export interface Deps {
+  /** Runs swamp and gh. */
+  run: Runner;
+  /** Makes the throwaway folder, and returns its real path (no symlinks). */
+  makeTempDir: () => Promise<string>;
+}
+
+/** The real programs and a folder under the system's temp directory. */
+export const REAL_DEPS: Deps = {
+  run: makeRealRunner(),
+  makeTempDir: async () =>
+    await Deno.realPath(
+      await Deno.makeTempDir({ prefix: "extension-pack-inspect-" }),
+    ),
+};
+
 /**
- * For one extension and version (the latest when none is given), pull it into a throwaway swamp repo and report the files it ships with their sizes, its manifest's name, version and top-level keys, and, when the manifest names a GitHub repository, whether each shipped file is the same, changed or not in that repository's main branch.
- *
- * TODO(draft): implement. Returns no items until then.
+ * The time every command of one run may take together. The recipe's
+ * workflow allows a minute; this leaves room for the clean-up.
  */
-export function run(_args: RunArgs, _settings: GlobalArgs): Promise<unknown[]> {
-  return Promise.resolve([]);
+export const WORK_BUDGET_MS = 40_000;
+/** The time each clean-up command may take. */
+export const CLEANUP_TIMEOUT_MS = 10_000;
+
+/** Files swamp writes itself at pull time, not copied from the source. */
+const MADE_BY_SWAMP = new Set(["manifest.yaml", "dependency-audit.json"]);
+
+const NAME_RE = /^@?([a-z0-9][a-z0-9._-]*)\/([a-z0-9][a-z0-9._-]*)$/;
+const VERSION_RE = /^[0-9A-Za-z][0-9A-Za-z.+_-]*$/;
+const GITHUB_RE =
+  /^https:\/\/github\.com\/([A-Za-z0-9][A-Za-z0-9-]*)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/;
+
+/**
+ * Turns `scope/name` or `@scope/name` into `@scope/name`, and refuses
+ * anything else, so it can't be read as a command-line option.
+ */
+export function normaliseName(extension: string): string {
+  const m = extension.trim().match(NAME_RE);
+  if (!m) {
+    throw new Error(
+      `"${extension}" is not an extension name like @puddleworks/capture or puddleworks/capture.`,
+    );
+  }
+  return `@${m[1]}/${m[2]}`;
+}
+
+/** The git blob hash of these bytes, as `git hash-object` gives it. */
+export async function blobHash(bytes: Uint8Array): Promise<string> {
+  const head = new TextEncoder().encode(`blob ${bytes.length}\0`);
+  const all = new Uint8Array(head.length + bytes.length);
+  all.set(head, 0);
+  all.set(bytes, head.length);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", all));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Where a shipped file may be on main, in order, by swamp's layout:
+ * `files/X` is `X` at the root, `workflows/X` is `workflows/X` or
+ * `extensions/workflows/X`, a skill's `skills/S/X` is `.claude/skills/S/X`,
+ * and any other folder's `D/X` is `extensions/D/X`, or else `D/X`.
+ */
+export function repoPaths(path: string): string[] {
+  const slash = path.indexOf("/");
+  if (slash < 0) return [path];
+  const top = path.slice(0, slash);
+  const rest = path.slice(slash + 1);
+  if (top === "files") return [rest];
+  if (top === "workflows") {
+    return [`workflows/${rest}`, `extensions/workflows/${rest}`];
+  }
+  if (top === "skills") return [`.claude/skills/${rest}`];
+  return [`extensions/${top}/${rest}`, path];
+}
+
+/** Bytes as a short size: 20 B, 12.3 KB, 1.2 MB. */
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Every JSON value in a stream of them, as `swamp --json` prints several. */
+export function jsonValues(text: string): unknown[] {
+  const out: unknown[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === "\\") escaped = true;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') inString = true;
+    else if (c === "{" || c === "[") {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (c === "}" || c === "]") {
+      depth--;
+      if (depth === 0 && start >= 0) {
+        try {
+          out.push(JSON.parse(text.slice(start, i + 1)));
+        } catch {
+          // Not JSON after all: skip it.
+        }
+        start = -1;
+      }
+    }
+  }
+  return out;
+}
+
+function record(v: unknown): Record<string, unknown> | undefined {
+  return v && typeof v === "object" && !Array.isArray(v)
+    ? v as Record<string, unknown>
+    : undefined;
+}
+
+/** swamp's error text: the `error` of its JSON (on stderr or stdout), else its output. */
+function swampError(r: CommandResult): string {
+  for (const v of [...jsonValues(r.stderr), ...jsonValues(r.stdout)]) {
+    const e = record(v)?.error;
+    if (typeof e === "string") return e;
+  }
+  return (r.stderr || r.stdout).trim() || `exit code ${r.code}`;
+}
+
+function firstLine(text: string): string {
+  return text.trim().split("\n")[0] ?? "";
+}
+
+async function walk(dir: string, prefix: string, out: Map<string, string>) {
+  let entries: Deno.DirEntry[];
+  try {
+    entries = [];
+    for await (const e of Deno.readDir(dir)) entries.push(e);
+  } catch (e) {
+    if (e instanceof Deno.errors.NotFound) return;
+    throw e;
+  }
+  for (const e of entries) {
+    const full = `${dir}/${e.name}`;
+    const rel = prefix ? `${prefix}/${e.name}` : e.name;
+    if (e.isDirectory) await walk(full, rel, out);
+    else if (e.isFile) out.set(rel, full);
+  }
+}
+
+/** A clock and budget shared by every command of one run. */
+class Budget {
+  #deadline: number;
+  constructor(ms: number) {
+    this.#deadline = Date.now() + ms;
+  }
+  left(): number {
+    return this.#deadline - Date.now();
+  }
+}
+
+interface Ctx {
+  deps: Deps;
+  budget: Budget;
+}
+
+/** Runs a command within the run's budget; a hang becomes an error. */
+async function call(
+  ctx: Ctx,
+  program: "swamp" | "gh",
+  args: string[],
+): Promise<CommandResult> {
+  const left = ctx.budget.left();
+  if (left <= 0) {
+    throw new Error(
+      `${program} ${
+        args.slice(0, 2).join(" ")
+      } did not finish in time: the run's ${
+        WORK_BUDGET_MS / 1000
+      } s were used up.`,
+    );
+  }
+  const r = await ctx.deps.run(program, args, { timeoutMs: left });
+  if (r.timedOut) {
+    throw new Error(
+      `${program} ${args.slice(0, 2).join(" ")} did not finish in time (${
+        Math.round(left / 1000)
+      } s).`,
+    );
+  }
+  return r;
+}
+
+interface Comparison {
+  compared: boolean;
+  reason?: string;
+  blobs?: Map<string, string>;
+  label?: string;
+}
+
+async function compare(
+  ctx: Ctx,
+  repository: string | null,
+): Promise<Comparison> {
+  if (!repository) {
+    return { compared: false, reason: "the manifest names no repository." };
+  }
+  const m = repository.match(GITHUB_RE);
+  if (!m) {
+    return {
+      compared: false,
+      reason: `the repository ${repository} is not on GitHub.`,
+    };
+  }
+  const slug = `${m[1]}/${m[2]}`;
+  const tree = await call(ctx, "gh", [
+    "api",
+    `repos/${slug}/git/trees/main?recursive=1`,
+  ]);
+  if (tree.code !== 0) {
+    const repo = await call(ctx, "gh", [
+      "api",
+      `repos/${slug}`,
+      "--jq",
+      ".full_name",
+    ]);
+    if (repo.code === 0) {
+      return { compared: false, reason: `${slug} has no main branch.` };
+    }
+    return {
+      compared: false,
+      reason:
+        `gh could not read ${slug} (it is not there, or this sign-in can't see it): ${
+          firstLine(tree.stderr || repo.stderr)
+        }`,
+    };
+  }
+  let parsed: Record<string, unknown> | undefined;
+  try {
+    parsed = record(JSON.parse(tree.stdout));
+  } catch {
+    parsed = undefined;
+  }
+  const entries = parsed?.tree;
+  if (!Array.isArray(entries)) {
+    return {
+      compared: false,
+      reason: `gh gave no file list for ${slug}'s main branch.`,
+    };
+  }
+  if (parsed?.truncated === true) {
+    return {
+      compared: false,
+      reason:
+        `${slug}'s main branch has too many files for one read, so GitHub cut the list short.`,
+    };
+  }
+  const blobs = new Map<string, string>();
+  for (const e of entries) {
+    const r = record(e);
+    if (
+      r?.type === "blob" && typeof r.path === "string" &&
+      typeof r.sha === "string"
+    ) {
+      blobs.set(r.path, r.sha);
+    }
+  }
+  return { compared: true, blobs, label: slug };
+}
+
+function count(files: ShippedFile[]): Counts {
+  const n = (s: FileStatus) => files.filter((f) => f.status === s).length;
+  return {
+    same: n("same"),
+    changed: n("changed"),
+    notInMain: n("not in main"),
+    madeBySwamp: n("made by swamp"),
+    notCompared: n("not compared"),
+  };
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+async function inspect(ctx: Ctx, name: string, version: string, tmp: string) {
+  const ref = version ? `${name}@${version}` : name;
+  const pull = await call(ctx, "swamp", [
+    "extension",
+    "pull",
+    ref,
+    "--repo-dir",
+    tmp,
+    "--json",
+  ]);
+  if (pull.code !== 0) {
+    const error = swampError(pull);
+    if (error !== `Extension ${ref} not found in the registry.`) {
+      throw new Error(`swamp extension pull ${ref} failed: ${error}`);
+    }
+    if (!version) return [];
+    const info = await call(ctx, "swamp", [
+      "extension",
+      "info",
+      name,
+      "--json",
+    ]);
+    if (info.code === 0) {
+      return [
+        {
+          text: `No such version of ${name} in the registry.`,
+          found: false,
+          extension: name,
+          version,
+          counts: count([]),
+          files: [],
+          problems: [],
+        } satisfies Answer,
+      ];
+    }
+    const infoError = swampError(info);
+    if (infoError === `Extension ${name} not found in the registry.`) return [];
+    throw new Error(`swamp extension info ${name} failed: ${infoError}`);
+  }
+  let pulledVersion = version;
+  for (const v of jsonValues(pull.stdout)) {
+    const r = record(v);
+    if (r?.name === name && typeof r.version === "string") {
+      pulledVersion = r.version;
+      break;
+    }
+  }
+
+  const root = `${tmp}/.swamp/pulled-extensions/${name}`;
+  const found = new Map<string, string>();
+  await walk(root, "", found);
+  if (!found.has("manifest.yaml")) {
+    throw new Error(`swamp pulled ${ref} but wrote no manifest.yaml.`);
+  }
+  const manifest = record(
+    parseYaml(await Deno.readTextFile(found.get("manifest.yaml")!)),
+  ) ?? {};
+  const skills = Array.isArray(manifest.skills)
+    ? manifest.skills.filter((s): s is string =>
+      typeof s === "string" && /^[A-Za-z0-9._-]+$/.test(s)
+    )
+    : [];
+  for (const skill of skills) {
+    await walk(`${tmp}/.claude/skills/${skill}`, `skills/${skill}`, found);
+  }
+  const repository = typeof manifest.repository === "string"
+    ? manifest.repository
+    : null;
+
+  const comparison = await compare(ctx, repository);
+  const files: ShippedFile[] = [];
+  for (const path of [...found.keys()].sort()) {
+    const bytes = await Deno.readFile(found.get(path)!);
+    const file: ShippedFile = {
+      path,
+      size: bytes.length,
+      status: "not compared",
+    };
+    if (MADE_BY_SWAMP.has(path)) {
+      file.status = "made by swamp";
+    } else if (comparison.compared) {
+      const at = repoPaths(path).find((p) => comparison.blobs!.has(p));
+      if (at === undefined) {
+        file.status = "not in main";
+      } else {
+        file.repoPath = at;
+        file.status = comparison.blobs!.get(at) === await blobHash(bytes)
+          ? "same"
+          : "changed";
+      }
+    }
+    files.push(file);
+  }
+
+  const counts = count(files);
+  const total = files.reduce((n, f) => n + f.size, 0);
+  const keys = Object.keys(manifest);
+  const manifestName = String(manifest.name ?? "");
+  const manifestVersion = String(manifest.version ?? "");
+  const lines = [
+    `${name} ${pulledVersion}: ${plural(files.length, "file")}, ${
+      formatSize(total)
+    }; manifest ${manifestName} ${manifestVersion}, keys: ${keys.join(", ")}.`,
+    comparison.compared
+      ? `Compared against ${comparison.label} main: ${counts.same} same, ${counts.changed} changed, ${counts.notInMain} not in main, ${counts.madeBySwamp} made by swamp.`
+      : `Not compared: ${comparison.reason}`,
+    ...files.map((f) => `${f.path}  ${formatSize(f.size)}  ${f.status}`),
+  ];
+  return [
+    {
+      text: lines.join("\n"),
+      found: true,
+      extension: name,
+      version: pulledVersion,
+      manifest: { name: manifestName, version: manifestVersion, keys },
+      repository,
+      comparison: { compared: comparison.compared, reason: comparison.reason },
+      counts,
+      files,
+      problems: [],
+    } satisfies Answer,
+  ];
+}
+
+/** What the workspace list holds, as `swamp workspace list --json` gives it. */
+function workspaceByPath(stdout: string, path: string): string | undefined {
+  for (const v of jsonValues(stdout)) {
+    const list = record(v)?.workspaces;
+    if (!Array.isArray(list)) continue;
+    for (const w of list) {
+      const r = record(w);
+      if (r?.path === path && typeof r.name === "string") return r.name;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Removes the workspace entry `swamp repo init` registered and the folder.
+ * `workspace` is the entry's name, null when there is none to remove, and
+ * undefined when init didn't say, so it is looked up by the folder's path.
+ * Returns what could not be cleaned up.
+ */
+async function cleanUp(
+  deps: Deps,
+  tmp: string,
+  workspace: string | null | undefined,
+): Promise<string[]> {
+  const problems: string[] = [];
+  const opts = { timeoutMs: CLEANUP_TIMEOUT_MS };
+  try {
+    let name = workspace;
+    if (name === undefined) {
+      const list = await deps.run(
+        "swamp",
+        ["workspace", "list", "--json"],
+        opts,
+      );
+      name = list.code === 0 ? workspaceByPath(list.stdout, tmp) ?? null : null;
+      if (list.code !== 0) {
+        problems.push(
+          `could not list swamp's workspaces to remove ${tmp}: ${
+            swampError(list)
+          }`,
+        );
+      }
+    }
+    if (name) {
+      const r = await deps.run(
+        "swamp",
+        ["workspace", "remove", name, "--json"],
+        opts,
+      );
+      if (r.code !== 0) {
+        problems.push(
+          `could not remove the swamp workspace entry ${name}: ${
+            r.timedOut ? "it did not finish in time" : swampError(r)
+          }`,
+        );
+      }
+    }
+  } catch (e) {
+    problems.push(
+      `could not remove the swamp workspace entry for ${tmp}: ${
+        e instanceof Error ? e.message : String(e)
+      }`,
+    );
+  }
+  try {
+    await Deno.remove(tmp, { recursive: true });
+  } catch (e) {
+    if (!(e instanceof Deno.errors.NotFound)) {
+      problems.push(
+        `could not remove ${tmp}: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+      );
+    }
+  }
+  return problems;
+}
+
+/**
+ * For one extension and version (the latest when none is given), pull it into
+ * a throwaway swamp repo and report the files it ships with their sizes, its
+ * manifest's name, version and top-level keys, and, when the manifest names a
+ * GitHub repository, whether each shipped file is the same, changed or not in
+ * that repository's main branch.
+ *
+ * The throwaway repo and the workspace entry swamp registers for it are
+ * removed whether the run succeeded or not. Every command has a time limit,
+ * so a hang ends the run with an error and the clean-up still runs.
+ */
+export async function run(
+  args: RunArgs,
+  _settings: GlobalArgs,
+  deps: Deps = REAL_DEPS,
+): Promise<Answer[]> {
+  const name = normaliseName(args.extension);
+  const version = (args.version ?? "").trim();
+  if (version && !VERSION_RE.test(version)) {
+    throw new Error(`"${args.version}" is not a version like 2026.12.18.4.`);
+  }
+  const ctx: Ctx = { deps, budget: new Budget(WORK_BUDGET_MS) };
+  const tmp = await deps.makeTempDir();
+  let workspace: string | null | undefined = undefined;
+  let answer: Answer[] = [];
+  let failure: unknown = undefined;
+  try {
+    const init = await call(ctx, "swamp", [
+      "repo",
+      "init",
+      tmp,
+      "--json",
+      "--no-vault",
+    ]);
+    for (const v of jsonValues(init.stdout)) {
+      const w = record(record(v)?.workspace);
+      if (!w) continue;
+      if (w.registered !== true || w.alreadyRegistered === true) {
+        workspace = null;
+      } else if (typeof w.name === "string") workspace = w.name;
+    }
+    if (init.code !== 0) {
+      throw new Error(`swamp repo init failed: ${swampError(init)}`);
+    }
+    answer = await inspect(ctx, name, version, tmp);
+  } catch (e) {
+    failure = e;
+  }
+  const problems = await cleanUp(deps, tmp, workspace);
+  if (failure !== undefined) {
+    const message = failure instanceof Error
+      ? failure.message
+      : String(failure);
+    throw new Error(
+      problems.length
+        ? `${message} Clean-up also failed: ${problems.join("; ")}`
+        : message,
+    );
+  }
+  if (problems.length) {
+    if (answer.length === 0) {
+      throw new Error(
+        `No such extension in the registry, but clean-up failed: ${
+          problems.join("; ")
+        }`,
+      );
+    }
+    answer[0].problems = problems;
+    answer[0].text += `\nClean-up failed: ${problems.join("; ")}`;
+  }
+  return answer;
 }
 
 /** What the run method calls. Tests swap `run` here to check the wiring without the real behaviour. */
@@ -77,7 +720,7 @@ export const model = {
   resources: {
     result: {
       description:
-        'One result per run: the extension and version inspected, the manifest\'s name, version and top-level keys, the repository it names, and each shipped file with its path, size and status (same, changed or not in main, matched to the repository by swamp\'s layout; made by swamp for the manifest and dependency audit swamp writes at pull; or not compared, with the reason, when the repository is not on GitHub, can\'t be read or has no main branch), with counts. When the extension is not in the registry: "No such extension in the registry." When the version is not: "No such version of @scope/name in the registry."',
+        "One result per run: the extension and version inspected, its manifest's name, version and keys, and each shipped file with its size and status against the source repository's main branch.",
       schema: ResultSchema,
       lifetime: "infinite" as const,
       garbageCollection: 20,
