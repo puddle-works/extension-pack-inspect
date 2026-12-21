@@ -1,0 +1,60 @@
+{
+  "apiVersion": "puddleworks.dev/app-spec/v1",
+  "kind": "AppSpec",
+  "name": "extension-pack-inspect",
+  "title": "Inspect packed or published extension contents",
+  "specification": {
+    "purpose": "For one extension and version (the latest when none is given), pull it into a throwaway swamp repo and report the files it ships with their sizes, its manifest's name, version and top-level keys, and, when the manifest names a GitHub repository, whether each shipped file is the same, changed or not in that repository's main branch.",
+    "inputs": [
+      {
+        "name": "extension",
+        "type": "string",
+        "description": "The extension to inspect, as @scope/name or scope/name, such as @puddleworks/capture or puddleworks/capture.",
+        "required": true
+      },
+      {
+        "name": "version",
+        "type": "string",
+        "description": "The published version to inspect; empty means the latest.",
+        "required": false,
+        "default": ""
+      }
+    ],
+    "output": "One result per run: the extension and version inspected, the manifest's name, version and top-level keys, the repository it names, and each shipped file with its path, size and status (same, changed or not in main, matched to the repository by swamp's layout; made by swamp for the manifest and dependency audit swamp writes at pull; or not compared, with the reason, when the repository is not on GitHub, can't be read or has no main branch), with counts. When the extension is not in the registry: \"No such extension in the registry.\" When the version is not: \"No such version of @scope/name in the registry.\"",
+    "outOfScope": [
+      "Installing the extension into any of my repos",
+      "Publishing, packing from source, or changing the source repo",
+      "Mapping commits and PRs to releases (a separate request)"
+    ],
+    "settings": [],
+    "recipe": {
+      "examples": [
+        {
+          "phrase": "what does puddleworks/capture ship",
+          "answer": "The latest @puddleworks/capture version, its shipped files with sizes, and which of them differ from the source repo's main branch."
+        },
+        {
+          "phrase": "inspect puddleworks/recipes",
+          "answer": "The same for @puddleworks/recipes."
+        }
+      ],
+      "pieces": [
+        {
+          "name": "extension",
+          "shape": "repo"
+        }
+      ],
+      "whenEmpty": "No such extension in the registry."
+    },
+    "recordedBy": "owner",
+    "recordedAt": "2026-11-30T15:45:12.402Z"
+  },
+  "delivery": {
+    "method": "packaged_script"
+  },
+  "source": {
+    "url": "http://127.0.0.1:3002/requests/e59f108f-abf7-48b7-ab3c-5d2ec3e3b3a0",
+    "version": 1,
+    "specHash": "8ddeb539718332988187a518d50869b675b2d04e8485d2741ed775b40ec8f78f"
+  }
+}

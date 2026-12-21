@@ -1,0 +1,98 @@
+{
+  "format": "puddleworks.dev/outcome-spec/v1",
+  "request": {
+    "id": "e59f108f-abf7-48b7-ab3c-5d2ec3e3b3a0",
+    "title": "Inspect packed or published extension contents",
+    "initialDescription": "Packs or pulls an extension version, lists the shipped files and manifest keys, and optionally compares them with the source repo's main branch to find unreleased changes.\n\nDredge found this in 2 agent sessions (Amp and Claude Code) and suggests a behavior named @puddleworks/extension-pack-inspect. Scores out of 10: swampability 8, fun 6, enterprisiness 6.5. Both open the shipped artifact and check it against what the source says it should contain..\n\nAmp (1):\n- https://ampcode.com/threads/T-01a1c116-db47-76c9-adc2-e00be640ac18\nClaude Code (1):\n- (a local Claude Code session)",
+    "currentProcess": "Done by hand in Amp and Claude Code sessions today. Commands seen:\n- for f in /home/user/workspace/repo/.swamp/cache/packages/*/extension.tar.gz; do echo \"== $f\"; tar -tzf $f | head -20; tar -xzOf $f extension/manifest.yaml; done\n- for f in $R/.swamp/cache/packages/*/extension.tar.gz; do tar -xzOf $f extension/files/README.md | grep -A2 \"## Value statement\" | head -3; done\n- mkdir -p /tmp/pulltest && cd /tmp/pulltest && swamp repo init; swamp extension pull $e; find .swamp -path \"*pulled-extensions*\" -name README.md | while read f; do grep -A2 \"## Value statement\" \"$f\"; done\n- swamp extension info $e --json 2>/dev/null | grep -i -c -E \"valueStatement|lapsing unnoticed|without opening the Hetzner\"\n- git show origin/main:manifest.yaml | grep -n '^version'\n- for n in 88 89 90 91; do gh pr view $n --repo puddle-works/puddleworks-factory --json number,title,state,mergedAt,files ...; done\n- diff -u $S/lib/recipes.ts /private/tmp/.../recipes.main.ts",
+    "url": "http://127.0.0.1:3002/requests/e59f108f-abf7-48b7-ab3c-5d2ec3e3b3a0"
+  },
+  "specification": {
+    "version": 1,
+    "problemStatement": "To see what an extension version really ships, I unpack its cached archive with tar, read the manifest out of it, or pull it into a scratch repo, then compare by hand with the source repo's main branch to spot changes that are not released yet.",
+    "desiredOutcome": "A swamp behavior, @puddleworks/extension-pack-inspect, that for an extension and version (latest by default) lists the files it ships with their sizes and the manifest's keys and version, and, when the manifest names a GitHub repository, which shipped files differ from that repository's main branch. A recipe answers \"what does puddleworks/capture ship\" without calling a model.",
+    "scope": {
+      "in": [
+        "An extension by name and an optional version; the latest published one when none is given",
+        "Pulling it into a throwaway swamp repo in a temp directory, removed afterwards",
+        "The shipped file list with sizes, the manifest's name, version and top-level keys",
+        "With a GitHub repository in the manifest: each shipped file marked same, changed or not in main, read with gh"
+      ],
+      "out": [
+        "Installing the extension into any of my repos",
+        "Publishing, packing from source, or changing the source repo",
+        "Mapping commits and PRs to releases (a separate request)"
+      ]
+    },
+    "constraints": [
+      "Read-only for every repo I use: it writes only a temp directory, which it removes, and swamp data",
+      "Answered without calling any model"
+    ],
+    "assumptions": [
+      "swamp and gh are signed in"
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC1",
+        "text": "Asked \"what does puddleworks/capture ship\", it lists the latest @puddleworks/capture version's shipped files with sizes and its manifest version"
+      },
+      {
+        "id": "AC2",
+        "text": "Given a version, it inspects that version instead"
+      },
+      {
+        "id": "AC3",
+        "text": "With a GitHub repository in the manifest, each shipped file is marked same, changed or not in main"
+      },
+      {
+        "id": "AC4",
+        "text": "An extension that is not in the registry is answered \"No such extension in the registry.\""
+      },
+      {
+        "id": "AC5",
+        "text": "The temp repo is removed after the run, whether it succeeded or not"
+      }
+    ],
+    "recipe": {
+      "examples": [
+        {
+          "phrase": "what does puddleworks/capture ship",
+          "answer": "The latest @puddleworks/capture version, its shipped files with sizes, and which of them differ from the source repo's main branch."
+        },
+        {
+          "phrase": "inspect puddleworks/recipes",
+          "answer": "The same for @puddleworks/recipes."
+        }
+      ],
+      "pieces": [
+        {
+          "name": "extension",
+          "shape": "repo"
+        }
+      ],
+      "whenEmpty": "No such extension in the registry.",
+      "candidateExtensions": []
+    },
+    "effects": {
+      "kind": "read",
+      "changes": []
+    }
+  },
+  "agreement": {
+    "agreedBy": {
+      "name": "owner",
+      "email": ""
+    },
+    "agreedAt": "2026-11-30T15:45:12.402Z",
+    "specHash": "8ddeb539718332988187a518d50869b675b2d04e8485d2741ed775b40ec8f78f"
+  },
+  "participants": [
+    {
+      "role": "outcome_owner",
+      "name": "owner",
+      "email": ""
+    }
+  ],
+  "openQuestions": [],
+  "exportedAt": "2026-12-21T15:18:21.297Z"
+}

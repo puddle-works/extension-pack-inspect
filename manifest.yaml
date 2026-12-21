@@ -1,0 +1,18 @@
+manifestVersion: 1
+name: "@puddleworks/extension-pack-inspect"
+version: "2026.12.21.1"
+description: "For one extension and version (the latest when none is given), pull it into a throwaway swamp repo and report the files it ships with their sizes, its manifest's name, version and top-level keys, and, when the manifest names a GitHub repository, whether each shipped file is the same, changed or not in that repository's main branch."
+repository: "https://github.com/puddle-works/extension-pack-inspect"
+license: MIT
+visibility: private
+labels:
+  - puddlerouter-recipe
+additionalFiles:
+  - README.md
+  - LICENSE
+  - extension-pack-inspect.app-definition.json
+models:
+  - extension_pack_inspect.ts
+workflows:
+  - workflow-extension-pack-inspect.yaml
+  - workflow-extension-pack-inspect-recipe.yaml

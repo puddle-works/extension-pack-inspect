@@ -1,0 +1,40 @@
+id: ed4ad2aa-eeff-4d24-857c-f789f0e380da
+name: "@puddleworks/extension-pack-inspect"
+description: "For one extension and version (the latest when none is given), pull it into a throwaway swamp repo and report the files it ships with their sizes, its manifest's name, version and top-level keys, and, when the manifest names a GitHub repository, whether each shipped file is the same, changed or not in that repository's main branch."
+version: 1
+tags:
+  puddle: "true"
+  maxReruns: "5"
+  maxWallClock: "30m"
+
+inputs:
+  type: object
+  properties:
+    extension:
+      type: string
+      description: "The extension to inspect, as @scope/name or scope/name, such as @puddleworks/capture or puddleworks/capture."
+    version:
+      type: string
+      description: "The published version to inspect; empty means the latest."
+      default: ""
+  required:
+    - extension
+
+jobs:
+  - name: main
+    description: "Run extension-pack-inspect once with the user's inputs."
+    dependsOn: []
+    weight: 0
+    steps:
+      - name: run
+        description: "One result per run: the extension and version inspected, the manifest's name, version and top-level keys, the repository it names, and each shipped file with its path, size and status (same, changed or not in main, matched to the repository by swamp's layout; made by swamp for the manifest and dependency audit swamp writes at pull; or not compared, with the reason, when the repository is not on GitHub, can't be read or has no main branch), with counts. When the extension is not in the registry: \"No such extension in the registry.\" When the version is not: \"No such version of @scope/name in the registry.\""
+        dependsOn: []
+        weight: 0
+        allowFailure: false
+        task:
+          type: model_method
+          modelIdOrName: extension-pack-inspect-model
+          methodName: run
+          inputs:
+            extension: ${{ inputs.extension }}
+            version: ${{ inputs.version }}
