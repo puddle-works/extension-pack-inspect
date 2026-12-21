@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/extension-pack-inspect",
+  "version": "2026.12.21.1",
+  "reviewedAt": "2026-12-21T20:34:10Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Carried from round 1: no settings, secrets or tokens; swamp and gh use their own sign-ins. The new log lines hold only the extension name, the version and a count."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "R3 fixed: run logs at info on entry and on completion, with placeholders and structured properties, through an optional logger. A new test checks both lines. Nothing sensitive is logged."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "R1 fixed: the recipe's name group no longer takes a closing full stop, so an extension that exists is not answered as missing. R2 fixed: only an HTTP 404 from the tree read can lead to 'has no main branch'; any other failure gives gh's own message. Both have tests. Other failures still throw before writeResource, as in round 1."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "43 of 43 passed in make test at this commit, with new tests for the log lines, a 502 tree read and closing punctuation. Gap, low, still open: makeRealRunner's own kill at the time limit has no test (R4)."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Carried from round 1: each run uses and removes its own temp folder and workspace entry. Clean-up can still use up the recipe's whole minute in the worst case (R4, low, left open by the owner)."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "The gh tree answer is still shape-checked, and a truncated or malformed tree gives not compared with a reason. A failed tree read is now told apart by the HTTP 404 in gh's stderr."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Carried from round 1: clean-up runs after success and after any thrown error, streams are cancelled and the timer is cleared. By reading, not by running a hung command."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "R5 fixed: the module comment no longer calls run a stub. The diff adds no real IPs, internal hosts, account ids or home paths; the only address is the 127.0.0.1 request link, as in round 1."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Carried from round 1: plain z.object schemas with no passthrough. The reason a file was not compared is still kept once per answer, not on each file (R6, low, left open by the owner)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Carried from round 1: the result resource has lifetime infinite and garbageCollection 20."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Carried from round 1: one read method; it manages no resource with a lifecycle."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "na",
+      "note": "Carried from round 1: the method changes nothing but its own temp folder and workspace entry, and checks the name and version before anything runs."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Carried from round 1: one spec, result, and one instance name, result, written once per run."
+    },
+    {
+      "id": "data-access",
+      "verdict": "na",
+      "note": "Carried from round 1: no method reads stored data back."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "na",
+      "note": "Carried from round 1: first publish at 2026.12.21.1; there is no earlier version to upgrade from."
+    }
+  ]
+}
